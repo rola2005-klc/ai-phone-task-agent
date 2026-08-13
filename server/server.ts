@@ -11,6 +11,7 @@ import { outboundCallRoutes } from './routes/outbound-call.js';
 import { eventRoutes } from './routes/events.js';
 import { audioStreamRoutes } from './routes/audio-stream.js';
 import { endCallRoutes } from './routes/end-call.js';
+import { callResultRoutes } from './routes/call-result.js';
 
 async function start() {
   try {
@@ -44,12 +45,16 @@ async function start() {
     await fastify.register(eventRoutes);
     await fastify.register(audioStreamRoutes);
     await fastify.register(endCallRoutes);
+    await fastify.register(callResultRoutes);
 
     // Error handler
     fastify.setErrorHandler((error, request, reply) => {
+      const message = error instanceof Error ? error.message : String(error);
+      const stack = error instanceof Error ? error.stack : undefined;
+
       logger.error('Request error', {
-        error: error.message,
-        stack: error.stack,
+        error: message,
+        stack,
         url: request.url,
         method: request.method,
       });

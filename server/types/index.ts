@@ -1,5 +1,5 @@
 export interface OutboundTask {
-  type: 'appointment_reminder' | 'survey' | 'notification' | 'custom';
+  type: 'appointment_booking' | 'appointment_reminder' | 'survey' | 'notification' | 'custom';
   prompt: string;
   context?: Record<string, unknown>;
 }
@@ -26,11 +26,31 @@ export interface OutboundCallResponse {
   code?: string;
 }
 
+export interface TranscriptEntry {
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: Date;
+}
+
+export interface CallResult {
+  outcome: 'success' | 'failed' | 'unknown';
+  summary: string;
+  details?: Record<string, unknown>;
+  confirmationNumber?: string;
+  scheduledFor?: string;
+  nextSteps?: string[];
+  reason?: string;
+  completedAt: Date;
+}
+
 export interface CallMetadata {
   callSid: string;
   to: string;
   task: OutboundTask;
   agentConfig?: AgentConfig;
   startedAt: Date;
+  endedAt?: Date;
   status: 'initiated' | 'in-progress' | 'completed' | 'failed';
+  transcript: TranscriptEntry[];
+  result?: CallResult;
 }

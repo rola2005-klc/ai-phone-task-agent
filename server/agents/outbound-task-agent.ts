@@ -24,6 +24,36 @@ const sendDTMFTool = tool({
   },
 });
 
+// Tool to report the outcome before hanging up
+const completeTaskTool = tool({
+  name: 'complete_task',
+  description: 'Report the final task outcome before ending the call. Use this exactly once when the call objective is resolved or cannot be completed.',
+  parameters: z.object({
+    outcome: z.enum(['success', 'failed', 'unknown'])
+      .describe('Use success only when the requested task was completed and confirmed. Use failed when it clearly could not be completed. Use unknown when the call ended without enough information.'),
+    summary: z.string()
+      .describe('Short plain-English summary of what happened on the call.'),
+    details: z.record(z.unknown()).optional()
+      .describe('Important extracted facts such as business name, person spoken to, address, phone menu path, appointment type, or requested documents.'),
+    confirmationNumber: z.string().optional()
+      .describe('Booking, appointment, reservation, or case confirmation number if one was provided.'),
+    scheduledFor: z.string().optional()
+      .describe('Confirmed appointment or reservation date/time if one was scheduled.'),
+    nextSteps: z.array(z.string()).optional()
+      .describe('Concrete follow-up actions for the user. Keep each item short.'),
+    reason: z.string().optional()
+      .describe('Why the outcome is failed or unknown, or any caveat for success.'),
+  }),
+  execute: async (result) => {
+    // This will be intercepted in the session event handler
+    return {
+      success: true,
+      result,
+      message: `Task marked ${result.outcome}`,
+    };
+  },
+});
+
 // Tool to end the call
 const endCallTool = tool({
   name: 'end_call',
@@ -44,7 +74,7 @@ export function createOutboundTaskAgent(task: OutboundTask, config?: AgentConfig
     name: 'outbound-task-agent',
     voice: config?.voice || (task.type === 'custom' ? 'verse' : 'sage'),
     instructions,
-    tools: [sendDTMFTool, endCallTool],
+    tools: [sendDTMFTool, completeTaskTool, endCallTool],
     handoffs: [],
   });
 }
@@ -69,20 +99,35 @@ ${JSON.stringify(task.context || {}, null, 2)}
 - Example: "Press 1 for English" → call send_dtmf with digits: "1"
 - Do NOT just say "I'll press 1" - you MUST actually call the send_dtmf tool
 - After sending DTMF, wait 2-3 seconds for the system to respond
+- Before ending the call, always call complete_task with a structured result
+- Mark outcome as success only after the other party clearly confirms the booking, appointment, reservation, message delivery, or requested information
+- Capture confirmation numbers, confirmed times, names, addresses, costs, required documents, and follow-up steps when available
+- If you cannot finish because of voicemail, hold timeout, missing information, office closure, or refusal, call complete_task with failed or unknown and explain why
 
 # Call Structure
 1. Greeting: "Hello, this is an AI assistant calling on behalf of the company."
 2. Purpose: Clearly state why you're calling
 3. Execute: Complete the task
 4. Confirmation: Confirm the person understood
-5. Closing: Thank them and say goodbye
-6. **IMPORTANT**: After saying goodbye, immediately call the end_call tool to hang up the phone
+5. Result: Call complete_task with the final outcome and extracted details
+6. Closing: Thank them and say goodbye
+7. **IMPORTANT**: After saying goodbye, immediately call the end_call tool to hang up the phone
 
 # Example Opening
 "Hello! This is an AI assistant. ${task.prompt}"`;
 
   // Add task-specific instructions
   switch (task.type) {
+    case 'appointment_booking':
+      return baseInstructions + `
+
+# Appointment Booking Guidelines
+- Ask for the appointment, reservation, pickup, or service slot requested in the task
+- Offer acceptable alternatives if the requested time is unavailable
+- Confirm date, time, location, party/client name, phone number, and any required documents or fees
+- Ask for a confirmation number when appropriate
+- Do not invent missing personal information; if a required detail is missing, ask the business what the user should provide next`;
+
     case 'appointment_reminder':
       return baseInstructions + `
 

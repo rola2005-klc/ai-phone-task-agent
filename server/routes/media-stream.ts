@@ -382,28 +382,30 @@ Continue the conversation naturally from where it left off. You were in the midd
                   // Don't clean up immediately - the stream might reconnect (e.g., after DTMF)
                   // Set a timeout to clean up only if no reconnection happens
                   if (callSid) {
+                    const activeCallSid = callSid;
                     setTimeout(() => {
                       // Check if a new stream has started for this call
-                      const callStillExists = callManager.getCall(callSid);
-                      const history = conversationHistories.get(callSid);
+                      const history = conversationHistories.get(activeCallSid);
 
                       // Only clean up if no recent activity (no reconnection)
                       if (history) {
                         const timeSinceUpdate = Date.now() - history.lastUpdated.getTime();
                         if (timeSinceUpdate > 3000) {
                           // No activity for 3 seconds, safe to clean up
-                          callManager.updateCallStatus(callSid, 'completed');
-                          callManager.removeCall(callSid);
-                          conversationHistories.delete(callSid);
-                          logger.info('Cleaned up conversation history after timeout', { callSid });
+                          const completedCall = callManager.finalizeCall(activeCallSid);
+                          conversationHistories.delete(activeCallSid);
+                          logger.info('Cleaned up conversation history after timeout', { callSid: activeCallSid });
 
                           broadcastEvent({
                             type: 'call.ended',
-                            callSid,
-                            data: {}
+                            callSid: activeCallSid,
+                            data: {
+                              result: completedCall?.result,
+                              transcript: completedCall?.transcript || []
+                            }
                           });
                         } else {
-                          logger.info('Stream reconnected, preserving history', { callSid, timeSinceUpdate });
+                          logger.info('Stream reconnected, preserving history', { callSid: activeCallSid, timeSinceUpdate });
                         }
                       }
                     }, 3500); // Wait 3.5 seconds before cleanup
@@ -434,6 +436,11 @@ Continue the conversation naturally from where it left off. You were in the midd
 
                 // Track conversation history
                 if (callSid && event.transcript) {
+                  callManager.addTranscript(callSid, {
+                    role: 'assistant',
+                    content: event.transcript,
+                  });
+
                   const history = conversationHistories.get(callSid);
                   if (history) {
                     history.messages.push({
@@ -489,6 +496,11 @@ Continue the conversation naturally from where it left off. You were in the midd
 
                 // Track conversation history
                 if (callSid && event.transcript) {
+                  callManager.addTranscript(callSid, {
+                    role: 'user',
+                    content: event.transcript,
+                  });
+
                   const history = conversationHistories.get(callSid);
                   if (history) {
                     history.messages.push({
@@ -533,6 +545,32 @@ Continue the conversation naturally from where it left off. You were in the midd
                     arguments: parsedArgs
                   }
                 });
+
+                // Check if the AI is reporting the task outcome
+                if (functionName === 'complete_task' && callSid) {
+                  const result = {
+                    outcome: parsedArgs?.outcome || 'unknown',
+                    summary: parsedArgs?.summary || 'No summary provided.',
+                    details: parsedArgs?.details || {},
+                    confirmationNumber: parsedArgs?.confirmationNumber,
+                    scheduledFor: parsedArgs?.scheduledFor,
+                    nextSteps: parsedArgs?.nextSteps || [],
+                    reason: parsedArgs?.reason,
+                  };
+
+                  callManager.completeTask(callSid, result);
+                  logger.info('Task result reported', {
+                    callSid,
+                    outcome: result.outcome,
+                    summary: result.summary,
+                  });
+
+                  broadcastEvent({
+                    type: 'task.completed',
+                    callSid,
+                    data: { result }
+                  });
+                }
 
                 // Check if the AI is calling the send_dtmf tool
                 if (functionName === 'send_dtmf' && callSid) {

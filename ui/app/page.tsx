@@ -14,6 +14,17 @@ interface ToolCall {
   arguments: Record<string, unknown>;
 }
 
+interface CallResult {
+  outcome: "success" | "failed" | "unknown";
+  summary: string;
+  details?: Record<string, unknown>;
+  confirmationNumber?: string;
+  scheduledFor?: string;
+  nextSteps?: string[];
+  reason?: string;
+  completedAt?: string;
+}
+
 interface ModelInfo {
   id: string;
   created: number;
@@ -23,10 +34,18 @@ interface ModelInfo {
 
 export default function TwilioPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
-  const [taskPrompt, setTaskPrompt] = useState(
-    "You are a helpful AI assistant. Greet the caller and ask how you can help them."
+  const [placeToCall, setPlaceToCall] = useState("");
+  const [callGoal, setCallGoal] = useState(
+    "Call to book an appointment. Ask for the earliest available slot, confirm the date/time, and ask for any confirmation number."
   );
-  const [taskType, setTaskType] = useState("custom");
+  const [callerInfo, setCallerInfo] = useState("");
+  const [successCriteria, setSuccessCriteria] = useState(
+    "The task is successful only if the other party clearly confirms the appointment, reservation, booking, or answer requested."
+  );
+  const [taskPrompt, setTaskPrompt] = useState(
+    ""
+  );
+  const [taskType, setTaskType] = useState("appointment_booking");
   const [voice, setVoice] = useState("verse");
   const [temperature, setTemperature] = useState(0.8);
   const [noiseReduction, setNoiseReduction] = useState<
@@ -38,6 +57,7 @@ export default function TwilioPage() {
   const [currentCallSid, setCurrentCallSid] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
   const [toolCalls, setToolCalls] = useState<ToolCall[]>([]);
+  const [callResult, setCallResult] = useState<CallResult | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [isListening, setIsListening] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -66,6 +86,22 @@ export default function TwilioPage() {
   const isValidPhoneNumber = (phone: string): boolean => {
     // E.164 format: +[country code][number] (10-15 digits total)
     return /^\+\d{10,15}$/.test(phone);
+  };
+
+  const buildTaskPrompt = () => {
+    const sections = [
+      "You are making a real outbound phone call on behalf of the user.",
+      placeToCall ? `Place to call: ${placeToCall}` : "",
+      `Goal: ${callGoal}`,
+      callerInfo ? `User/caller details to use when asked: ${callerInfo}` : "",
+      `Success criteria: ${successCriteria}`,
+      taskPrompt ? `Extra instructions: ${taskPrompt}` : "",
+      "Be transparent that you are an AI assistant calling on behalf of the user.",
+      "Do not make up missing personal information. If required information is missing, ask what the user should provide next.",
+      "Before hanging up, report the outcome with complete_task, then say goodbye and call end_call.",
+    ].filter(Boolean);
+
+    return sections.join("\n\n");
   };
 
   // Fetch available models on mount
@@ -108,6 +144,11 @@ export default function TwilioPage() {
   const initiateCall = async () => {
     try {
       addLog("Initiating call...");
+      setTranscript([]);
+      setToolCalls([]);
+      setCallResult(null);
+
+      const finalPrompt = buildTaskPrompt();
       const response = await fetch(
         `${getApiBaseUrl()}/twilio/outbound-call`,
         {
@@ -117,8 +158,13 @@ export default function TwilioPage() {
             to: phoneNumber,
             task: {
               type: taskType,
-              prompt: taskPrompt,
-              context: {},
+              prompt: finalPrompt,
+              context: {
+                placeToCall,
+                callGoal,
+                callerInfo,
+                successCriteria,
+              },
             },
             agentConfig: {
               voice,
@@ -200,8 +246,14 @@ export default function TwilioPage() {
           addLog(`🔧 Tool called: ${data.data.name}`);
         } else if (data.type === "call.ending") {
           addLog(`🔚 AI ending call: ${data.data.reason}`);
+        } else if (data.type === "task.completed") {
+          setCallResult(data.data.result);
+          addLog(`Task result: ${data.data.result.outcome}`);
         } else if (data.type === "call.ended") {
           setIsCallActive(false);
+          if (data.data?.result) {
+            setCallResult(data.data.result);
+          }
           addLog("✅ Call ended");
         }
       } catch (error) {
@@ -441,10 +493,10 @@ export default function TwilioPage() {
       <div className="container mx-auto p-6">
         <div className="mb-6">
           <h1 className="text-3xl font-bold mb-2">
-            Twilio Voice Agent Monitor
+            AI Phone Task Agent
           </h1>
           <p className="text-gray-400">
-            Initiate and monitor AI voice calls via Twilio
+            Tell the agent where to call, what to accomplish, then review the result and transcript.
           </p>
         </div>
 
@@ -452,9 +504,23 @@ export default function TwilioPage() {
           {/* Left Panel - Call Setup */}
           <div className="space-y-4">
             <div className="bg-gray-800 rounded-lg p-6">
-              <h2 className="text-xl font-semibold mb-4">Call Configuration</h2>
+              <h2 className="text-xl font-semibold mb-4">Phone Task</h2>
 
               <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    Place or Business
+                  </label>
+                  <input
+                    type="text"
+                    value={placeToCall}
+                    onChange={(e) => setPlaceToCall(e.target.value)}
+                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                    placeholder="e.g., Green Dental Clinic"
+                    disabled={isCallActive}
+                  />
+                </div>
+
                 <div>
                   <label className="block text-sm font-medium mb-2">
                     Phone Number
@@ -488,6 +554,9 @@ export default function TwilioPage() {
                     className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
                     disabled={isCallActive}
                   >
+                    <option value="appointment_booking">
+                      Appointment or Reservation Booking
+                    </option>
                     <option value="custom">Custom</option>
                     <option value="appointment_reminder">
                       Appointment Reminder
@@ -499,121 +568,161 @@ export default function TwilioPage() {
 
                 <div>
                   <label className="block text-sm font-medium mb-2">
-                    Voice
-                  </label>
-                  <select
-                    value={voice}
-                    onChange={(e) => setVoice(e.target.value)}
-                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    disabled={isCallActive}
-                  >
-                    <option value="alloy">Alloy (Neutral)</option>
-                    <option value="ash">Ash</option>
-                    <option value="ballad">Ballad</option>
-                    <option value="coral">Coral</option>
-                    <option value="echo">Echo (Male)</option>
-                    <option value="sage">Sage</option>
-                    <option value="verse">Verse (Default)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Temperature: {temperature.toFixed(2)}
-                  </label>
-                  <input
-                    type="range"
-                    min="0.0"
-                    max="1.0"
-                    step="0.05"
-                    value={temperature}
-                    onChange={(e) => setTemperature(parseFloat(e.target.value))}
-                    className="w-full"
-                    disabled={isCallActive}
-                  />
-                  <div className="text-xs text-gray-400 mt-1">
-                    Lower = more focused, Higher = more creative
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Noise Reduction
-                  </label>
-                  <select
-                    value={noiseReduction}
-                    onChange={(e) =>
-                      setNoiseReduction(
-                        e.target.value as "near_field" | "far_field" | "off"
-                      )
-                    }
-                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    disabled={isCallActive}
-                  >
-                    <option value="far_field">
-                      Far Field (Recommended for phones)
-                    </option>
-                    <option value="near_field">
-                      Near Field (For close microphones)
-                    </option>
-                    <option value="off">Off</option>
-                  </select>
-                  <div className="text-xs text-gray-400 mt-1">
-                    Filters background noise and improves audio quality
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Model
-                  </label>
-                  <select
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    disabled={isCallActive}
-                  >
-                    {availableModels.length > 0 ? (
-                      availableModels.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.id}
-                          {m.description && ` - ${m.description}`}
-                        </option>
-                      ))
-                    ) : (
-                      <>
-                        <option value="gpt-realtime">
-                          gpt-realtime (Latest)
-                        </option>
-                        <option value="gpt-4o-realtime-preview-2025-06-03">
-                          gpt-4o-realtime-preview-2025-06-03
-                        </option>
-                      </>
-                    )}
-                  </select>
-                  <div className="text-xs text-gray-400 mt-1">
-                    Choose the OpenAI Realtime model for the call
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Task Prompt
+                    What Should Happen
                   </label>
                   <textarea
-                    value={taskPrompt}
-                    onChange={(e) => setTaskPrompt(e.target.value)}
-                    rows={6}
-                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none font-mono text-sm"
-                    placeholder="Enter the task instructions for the AI agent..."
+                    value={callGoal}
+                    onChange={(e) => setCallGoal(e.target.value)}
+                    rows={4}
+                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                    placeholder="Describe exactly what the agent should ask for or book."
                     disabled={isCallActive}
                   />
                 </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    Your Details
+                  </label>
+                  <textarea
+                    value={callerInfo}
+                    onChange={(e) => setCallerInfo(e.target.value)}
+                    rows={3}
+                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                    placeholder="Name, preferred times, account number, address, insurance, party size, or any info the business may ask for."
+                    disabled={isCallActive}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    Success Criteria
+                  </label>
+                  <textarea
+                    value={successCriteria}
+                    onChange={(e) => setSuccessCriteria(e.target.value)}
+                    rows={3}
+                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                    placeholder="Define what counts as success."
+                    disabled={isCallActive}
+                  />
+                </div>
+
+                <details className="rounded bg-gray-900/60 p-3">
+                  <summary className="cursor-pointer text-sm font-medium text-gray-300">
+                    Advanced voice settings
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium mb-2">
+                        Voice
+                      </label>
+                      <select
+                        value={voice}
+                        onChange={(e) => setVoice(e.target.value)}
+                        className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                        disabled={isCallActive}
+                      >
+                        <option value="alloy">Alloy (Neutral)</option>
+                        <option value="ash">Ash</option>
+                        <option value="ballad">Ballad</option>
+                        <option value="coral">Coral</option>
+                        <option value="echo">Echo (Male)</option>
+                        <option value="sage">Sage</option>
+                        <option value="verse">Verse (Default)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium mb-2">
+                        Temperature: {temperature.toFixed(2)}
+                      </label>
+                      <input
+                        type="range"
+                        min="0.0"
+                        max="1.0"
+                        step="0.05"
+                        value={temperature}
+                        onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                        className="w-full"
+                        disabled={isCallActive}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium mb-2">
+                        Noise Reduction
+                      </label>
+                      <select
+                        value={noiseReduction}
+                        onChange={(e) =>
+                          setNoiseReduction(
+                            e.target.value as "near_field" | "far_field" | "off"
+                          )
+                        }
+                        className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                        disabled={isCallActive}
+                      >
+                        <option value="far_field">
+                          Far Field (Recommended for phones)
+                        </option>
+                        <option value="near_field">
+                          Near Field (For close microphones)
+                        </option>
+                        <option value="off">Off</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium mb-2">
+                        Model
+                      </label>
+                      <select
+                        value={model}
+                        onChange={(e) => setModel(e.target.value)}
+                        className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                        disabled={isCallActive}
+                      >
+                        {availableModels.length > 0 ? (
+                          availableModels.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.id}
+                              {m.description && ` - ${m.description}`}
+                            </option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="gpt-realtime">
+                              gpt-realtime (Latest)
+                            </option>
+                            <option value="gpt-4o-realtime-preview-2025-06-03">
+                              gpt-4o-realtime-preview-2025-06-03
+                            </option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium mb-2">
+                        Extra Instructions
+                      </label>
+                      <textarea
+                        value={taskPrompt}
+                        onChange={(e) => setTaskPrompt(e.target.value)}
+                        rows={4}
+                        className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
+                        placeholder="Optional tone, language, limits, or special handling."
+                        disabled={isCallActive}
+                      />
+                    </div>
+                  </div>
+                </details>
 
                 <div className="flex gap-3">
                   <button
                     onClick={initiateCall}
-                    disabled={isCallActive || !phoneNumber || !isValidPhoneNumber(phoneNumber)}
+                    disabled={isCallActive || !phoneNumber || !isValidPhoneNumber(phoneNumber) || !callGoal}
                     className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition-colors"
                     title={
                       !phoneNumber
@@ -668,9 +777,16 @@ export default function TwilioPage() {
               <div className="space-y-2">
                 <button
                   onClick={() => {
-                    setTaskType("custom");
-                    setTaskPrompt(
-                      "You are a caregiver calling a public transit company to schedule a wheelchair accessible ride for client number 4773 on Tuesday at 8:30 from home to school. Stay focused on the task when talking with the booking agent. You always speak in English unless the user explicitly asks you to speak in a different language. Be succinct and not too wordy. don't speak for too long and allow the other end to speak, expect to be put on hold too."
+                    setTaskType("appointment_booking");
+                    setPlaceToCall("Public transit booking office");
+                    setCallGoal(
+                      "Schedule a wheelchair accessible ride for Tuesday at 8:30 AM from home to school. If that time is unavailable, ask for the closest available pickup."
+                    );
+                    setCallerInfo(
+                      "Client number 4773. Speak in English. Stay concise and wait patiently if placed on hold."
+                    );
+                    setSuccessCriteria(
+                      "Success means the ride is booked or the office gives a clear booking reference and pickup window."
                     );
                   }}
                   className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
@@ -680,27 +796,41 @@ export default function TwilioPage() {
                 </button>
                 <button
                   onClick={() => {
-                    setTaskType("appointment_reminder");
-                    setTaskPrompt(
-                      "Remind the person about their appointment tomorrow at 2 PM with Dr. Smith at the medical clinic. Ask them to confirm they can attend."
+                    setTaskType("appointment_booking");
+                    setPlaceToCall("Dental clinic");
+                    setCallGoal(
+                      "Book a dental cleaning appointment. Ask for the earliest available morning slot and confirm the exact date, time, provider, and location."
+                    );
+                    setCallerInfo(
+                      "Use the user's name and date of birth only if already provided in the task details."
+                    );
+                    setSuccessCriteria(
+                      "Success means the clinic confirms an appointment time or explains exactly what information is needed to book it."
                     );
                   }}
                   className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
                   disabled={isCallActive}
                 >
-                  📅 Appointment Reminder
+                  📅 Dental Booking
                 </button>
                 <button
                   onClick={() => {
-                    setTaskType("survey");
-                    setTaskPrompt(
-                      "Conduct a brief customer satisfaction survey. Ask: 1) How satisfied are you with our service? 2) Would you recommend us to others? 3) Any suggestions for improvement?"
+                    setTaskType("custom");
+                    setPlaceToCall("Restaurant");
+                    setCallGoal(
+                      "Make a dinner reservation for 2 people this Friday at 7:00 PM. If 7:00 PM is unavailable, ask for 6:30 PM or 7:30 PM."
+                    );
+                    setCallerInfo(
+                      "Ask whether there is a reservation confirmation number or name on the booking."
+                    );
+                    setSuccessCriteria(
+                      "Success means the restaurant confirms the reservation date, time, party size, and name."
                     );
                   }}
                   className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
                   disabled={isCallActive}
                 >
-                  📊 Quick Survey
+                  🍽 Restaurant Reservation
                 </button>
               </div>
             </div>
@@ -708,6 +838,83 @@ export default function TwilioPage() {
 
           {/* Right Panel - Live Monitor */}
           <div className="space-y-4">
+            {/* Result */}
+            <div className="bg-gray-800 rounded-lg p-6">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-xl font-semibold">Call Result</h2>
+                {callResult && (
+                  <span
+                    className={`rounded px-2 py-1 text-xs font-semibold uppercase ${
+                      callResult.outcome === "success"
+                        ? "bg-green-900 text-green-200"
+                        : callResult.outcome === "failed"
+                        ? "bg-red-900 text-red-200"
+                        : "bg-yellow-900 text-yellow-200"
+                    }`}
+                  >
+                    {callResult.outcome}
+                  </span>
+                )}
+              </div>
+
+              {!callResult ? (
+                <p className="text-gray-500 text-sm">
+                  The final outcome will appear here after the agent reports it.
+                </p>
+              ) : (
+                <div className="space-y-3 text-sm">
+                  <p className="text-gray-100">{callResult.summary}</p>
+
+                  {(callResult.scheduledFor || callResult.confirmationNumber) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {callResult.scheduledFor && (
+                        <div className="rounded bg-gray-700 p-3">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Scheduled For
+                          </div>
+                          <div>{callResult.scheduledFor}</div>
+                        </div>
+                      )}
+                      {callResult.confirmationNumber && (
+                        <div className="rounded bg-gray-700 p-3">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Confirmation
+                          </div>
+                          <div>{callResult.confirmationNumber}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {callResult.reason && (
+                    <div className="text-gray-300">
+                      <span className="text-gray-400">Reason: </span>
+                      {callResult.reason}
+                    </div>
+                  )}
+
+                  {callResult.nextSteps && callResult.nextSteps.length > 0 && (
+                    <div>
+                      <div className="text-xs font-medium text-gray-400 mb-2">
+                        Next Steps
+                      </div>
+                      <ul className="list-disc space-y-1 pl-5 text-gray-300">
+                        {callResult.nextSteps.map((step, idx) => (
+                          <li key={idx}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {callResult.details && Object.keys(callResult.details).length > 0 && (
+                    <pre className="max-h-48 overflow-auto rounded bg-gray-900 p-3 text-xs text-gray-300">
+                      {JSON.stringify(callResult.details, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Transcript */}
             <div className="bg-gray-800 rounded-lg p-6">
               <div className="flex items-center justify-between mb-4">

@@ -57,6 +57,7 @@ export async function outboundCallRoutes(fastify: FastifyInstance) {
           agentConfig,
           startedAt: new Date(),
           status: 'initiated',
+          transcript: [],
         });
 
         logger.info('Outbound call initiated', {
