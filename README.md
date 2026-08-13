@@ -1,16 +1,16 @@
-# AI Phone Task Agent
+# Autonomous Call Agent
 
-An AI assistant that can place outbound phone calls for real-world tasks, such as booking appointments, making reservations, gathering information, or confirming details. The user enters the place to call, the phone number, the goal, relevant caller details, and success criteria. The agent calls through Twilio, speaks with the other party using OpenAI Realtime, then returns a transcript and a structured result.
+An AI assistant that places outbound phone calls and speaks on the user's behalf. The user enters the phone number, the place or person to call, the full background/context, and the desired outcome. The agent calls through Twilio, speaks with the other party using OpenAI Realtime, hangs up when the task is done, then returns a transcript and structured result.
 
 This project is designed as a portfolio-ready prototype: it shows a practical agent workflow, real telephony integration, realtime speech handling, tool use, and post-call outcome reporting.
 
 ## What I Added
 
 - Task-oriented call form for place, goal, caller details, and success criteria
-- Appointment and reservation booking flow for outbound calls
+- Autonomous outbound calling flow for errands such as restaurant reservations, car wash bookings, returns, appointments, and information requests
 - Structured `complete_task` tool so the AI must report `success`, `failed`, or `unknown`
 - Post-call result panel with summary, scheduled time, confirmation number, details, and next steps
-- Stored transcript and final result after the call ends
+- Stored transcript and final result after the AI hangs up
 - `GET /twilio/call-result/:callSid` endpoint for retrieving call results later
 
 ## References and Credits
@@ -110,28 +110,27 @@ See [docs/CLOUDFLARE_TUNNEL_SETUP.md](docs/CLOUDFLARE_TUNNEL_SETUP.md) for detai
 ### Making Calls
 
 1. Open the UI at `http://localhost:3000`
-2. Configure the phone task:
-   - Place or business
+2. Configure the call brief:
+   - Place or person to call
    - Phone number
-   - Task type
-   - Goal
-   - Caller details
+   - What the AI should say or do
+   - Details the AI can use
    - Success criteria
 3. Optionally adjust advanced voice settings:
    - Voice (alloy, ash, ballad, coral, echo, sage, verse)
    - Temperature (0.0-1.0)
    - Noise reduction (far_field, near_field, off)
    - OpenAI model
-4. Click "Initiate Call"
+4. Click "Start AI Call"
 5. Monitor the live transcript, tool calls, and final result
 6. Optionally click "Listen In" to hear the call audio
 
 ### Quick Presets
 
 The UI includes pre-configured presets:
-- Transit Booking
-- Dental Booking
-- Restaurant Reservation
+- Restaurant reservation
+- Car wash booking
+- Return request
 
 ### API Endpoints
 
@@ -154,9 +153,9 @@ See [docs/twilio-integration.md](docs/twilio-integration.md) for full API docume
 
 ## Features
 
-### Phone Task Agent
+### Autonomous Call Agent
 
-This fork adds a task-oriented outbound calling flow for errands like appointment booking, reservation booking, and information gathering:
+This fork adds a task-oriented outbound calling flow for errands like appointment booking, reservation booking, returns, service calls, and information gathering:
 
 - Structured task form for the place, goal, caller details, and success criteria
 - `complete_task` tool that forces the agent to report `success`, `failed`, or `unknown`

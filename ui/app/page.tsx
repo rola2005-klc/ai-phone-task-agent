@@ -36,16 +36,16 @@ export default function TwilioPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [placeToCall, setPlaceToCall] = useState("");
   const [callGoal, setCallGoal] = useState(
-    "Call to book an appointment. Ask for the earliest available slot, confirm the date/time, and ask for any confirmation number."
+    "Call on my behalf, explain the situation, ask the right questions, and finish the task without asking me to speak unless absolutely necessary."
   );
   const [callerInfo, setCallerInfo] = useState("");
   const [successCriteria, setSuccessCriteria] = useState(
-    "The task is successful only if the other party clearly confirms the appointment, reservation, booking, or answer requested."
+    "Success means the other party clearly answers the request, completes the booking/service/return, or explains the exact next step."
   );
   const [taskPrompt, setTaskPrompt] = useState(
     ""
   );
-  const [taskType, setTaskType] = useState("appointment_booking");
+  const taskType = "custom";
   const [voice, setVoice] = useState("verse");
   const [temperature, setTemperature] = useState(0.8);
   const [noiseReduction, setNoiseReduction] = useState<
@@ -97,6 +97,9 @@ export default function TwilioPage() {
       `Success criteria: ${successCriteria}`,
       taskPrompt ? `Extra instructions: ${taskPrompt}` : "",
       "Be transparent that you are an AI assistant calling on behalf of the user.",
+      "This is an autonomous call: you should speak with the other party yourself, handle ordinary questions, and should not ask the user to take over unless legally or technically required.",
+      "Use the user's background and context to handle the task, whether it is a restaurant reservation, car wash booking, return request, appointment, refund question, service change, or information request.",
+      "Confirm important details such as date, time, address, names, policy, costs, confirmation numbers, case numbers, and next steps when relevant.",
       "Do not make up missing personal information. If required information is missing, ask what the user should provide next.",
       "Before hanging up, report the outcome with complete_task, then say goodbye and call end_call.",
     ].filter(Boolean);
@@ -304,6 +307,51 @@ export default function TwilioPage() {
     setTranscript([]);
     setToolCalls([]);
     setLogs([]);
+    setCallResult(null);
+  };
+
+  const formatTranscript = () => {
+    const resultLines = callResult
+      ? [
+          "CALL RESULT",
+          `Outcome: ${callResult.outcome}`,
+          `Summary: ${callResult.summary}`,
+          callResult.scheduledFor ? `Scheduled for: ${callResult.scheduledFor}` : "",
+          callResult.confirmationNumber ? `Confirmation: ${callResult.confirmationNumber}` : "",
+          callResult.reason ? `Reason: ${callResult.reason}` : "",
+          "",
+        ].filter(Boolean)
+      : [];
+
+    const transcriptLines = transcript.map(
+      (item) => `${item.timestamp} ${item.speaker.toUpperCase()}: ${item.text}`
+    );
+
+    return [...resultLines, "TRANSCRIPT", ...transcriptLines].join("\n");
+  };
+
+  const copyTranscript = async () => {
+    try {
+      await navigator.clipboard.writeText(formatTranscript());
+      addLog("Transcript copied");
+    } catch (error) {
+      addLog(
+        `Could not copy transcript: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+  };
+
+  const downloadTranscript = () => {
+    const blob = new Blob([formatTranscript()], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ai-call-${currentCallSid || "transcript"}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+    addLog("Transcript downloaded");
   };
 
   const startListening = async () => {
@@ -493,10 +541,10 @@ export default function TwilioPage() {
       <div className="container mx-auto p-6">
         <div className="mb-6">
           <h1 className="text-3xl font-bold mb-2">
-            AI Phone Task Agent
+            Autonomous Call Agent
           </h1>
           <p className="text-gray-400">
-            Tell the agent where to call, what to accomplish, then review the result and transcript.
+            Enter a phone number and the full context. The AI calls, talks, hangs up, and returns the transcript.
           </p>
         </div>
 
@@ -504,19 +552,19 @@ export default function TwilioPage() {
           {/* Left Panel - Call Setup */}
           <div className="space-y-4">
             <div className="bg-gray-800 rounded-lg p-6">
-              <h2 className="text-xl font-semibold mb-4">Phone Task</h2>
+              <h2 className="text-xl font-semibold mb-4">Call Brief</h2>
 
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium mb-2">
-                    Place or Business
+                    Place or Person to Call
                   </label>
                   <input
                     type="text"
                     value={placeToCall}
                     onChange={(e) => setPlaceToCall(e.target.value)}
                     className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    placeholder="e.g., Green Dental Clinic"
+                    placeholder="e.g., Sushi Garden, car wash, store returns desk"
                     disabled={isCallActive}
                   />
                 </div>
@@ -534,7 +582,7 @@ export default function TwilioPage() {
                         ? "border-red-500 focus:border-red-500"
                         : "border-gray-600 focus:border-blue-500"
                     }`}
-                    placeholder="+1234567890"
+                    placeholder="+14155551234"
                     disabled={isCallActive}
                   />
                   {phoneNumber && !isValidPhoneNumber(phoneNumber) && (
@@ -546,50 +594,28 @@ export default function TwilioPage() {
 
                 <div>
                   <label className="block text-sm font-medium mb-2">
-                    Task Type
-                  </label>
-                  <select
-                    value={taskType}
-                    onChange={(e) => setTaskType(e.target.value)}
-                    className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    disabled={isCallActive}
-                  >
-                    <option value="appointment_booking">
-                      Appointment or Reservation Booking
-                    </option>
-                    <option value="custom">Custom</option>
-                    <option value="appointment_reminder">
-                      Appointment Reminder
-                    </option>
-                    <option value="survey">Survey</option>
-                    <option value="notification">Notification</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    What Should Happen
+                    What Should the AI Say or Do?
                   </label>
                   <textarea
                     value={callGoal}
                     onChange={(e) => setCallGoal(e.target.value)}
                     rows={4}
                     className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    placeholder="Describe exactly what the agent should ask for or book."
+                    placeholder="Tell the whole story: what happened, what you want, what details matter, and what answer counts."
                     disabled={isCallActive}
                   />
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium mb-2">
-                    Your Details
+                    Details the AI Can Use
                   </label>
                   <textarea
                     value={callerInfo}
                     onChange={(e) => setCallerInfo(e.target.value)}
                     rows={3}
                     className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    placeholder="Name, preferred times, account number, address, insurance, party size, or any info the business may ask for."
+                    placeholder="Your name, order number, preferred times, address, membership info, item details, or anything they may ask for."
                     disabled={isCallActive}
                   />
                 </div>
@@ -603,7 +629,7 @@ export default function TwilioPage() {
                     onChange={(e) => setSuccessCriteria(e.target.value)}
                     rows={3}
                     className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    placeholder="Define what counts as success."
+                    placeholder="Define what counts as success for this specific call."
                     disabled={isCallActive}
                   />
                 </div>
@@ -732,7 +758,7 @@ export default function TwilioPage() {
                         : "Initiate call"
                     }
                   >
-                    {isCallActive ? "Call in Progress..." : "Initiate Call"}
+                    {isCallActive ? "AI Is Calling..." : "Start AI Call"}
                   </button>
 
                   {isCallActive && (
@@ -773,64 +799,61 @@ export default function TwilioPage() {
 
             {/* Quick Presets */}
             <div className="bg-gray-800 rounded-lg p-6">
-              <h3 className="text-lg font-semibold mb-3">Quick Presets</h3>
+              <h3 className="text-lg font-semibold mb-3">Example Briefs</h3>
               <div className="space-y-2">
                 <button
                   onClick={() => {
-                    setTaskType("appointment_booking");
-                    setPlaceToCall("Public transit booking office");
-                    setCallGoal(
-                      "Schedule a wheelchair accessible ride for Tuesday at 8:30 AM from home to school. If that time is unavailable, ask for the closest available pickup."
-                    );
-                    setCallerInfo(
-                      "Client number 4773. Speak in English. Stay concise and wait patiently if placed on hold."
-                    );
-                    setSuccessCriteria(
-                      "Success means the ride is booked or the office gives a clear booking reference and pickup window."
-                    );
-                  }}
-                  className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
-                  disabled={isCallActive}
-                >
-                  🚐 Transit Booking (Caregiver)
-                </button>
-                <button
-                  onClick={() => {
-                    setTaskType("appointment_booking");
-                    setPlaceToCall("Dental clinic");
-                    setCallGoal(
-                      "Book a dental cleaning appointment. Ask for the earliest available morning slot and confirm the exact date, time, provider, and location."
-                    );
-                    setCallerInfo(
-                      "Use the user's name and date of birth only if already provided in the task details."
-                    );
-                    setSuccessCriteria(
-                      "Success means the clinic confirms an appointment time or explains exactly what information is needed to book it."
-                    );
-                  }}
-                  className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
-                  disabled={isCallActive}
-                >
-                  📅 Dental Booking
-                </button>
-                <button
-                  onClick={() => {
-                    setTaskType("custom");
                     setPlaceToCall("Restaurant");
                     setCallGoal(
                       "Make a dinner reservation for 2 people this Friday at 7:00 PM. If 7:00 PM is unavailable, ask for 6:30 PM or 7:30 PM."
                     );
                     setCallerInfo(
-                      "Ask whether there is a reservation confirmation number or name on the booking."
+                      "Use my name for the reservation. Ask whether there is a confirmation number."
                     );
                     setSuccessCriteria(
-                      "Success means the restaurant confirms the reservation date, time, party size, and name."
+                      "Success means the restaurant confirms the reservation date, time, party size, and reservation name."
                     );
                   }}
                   className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
                   disabled={isCallActive}
                 >
-                  🍽 Restaurant Reservation
+                  Restaurant reservation
+                </button>
+                <button
+                  onClick={() => {
+                    setPlaceToCall("Car wash");
+                    setCallGoal(
+                      "Call to ask whether they have any car wash appointments available tomorrow afternoon. If yes, book the earliest available full-service wash."
+                    );
+                    setCallerInfo(
+                      "Ask for the price, estimated duration, address, and whether I need to bring anything."
+                    );
+                    setSuccessCriteria(
+                      "Success means the appointment is booked or they clearly explain availability, price, and how to come in."
+                    );
+                  }}
+                  className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
+                  disabled={isCallActive}
+                >
+                  Car wash booking
+                </button>
+                <button
+                  onClick={() => {
+                    setPlaceToCall("Store customer service");
+                    setCallGoal(
+                      "Call about a return. Explain that I bought an item recently, want to return it, and need to know the return window, required receipt or order number, and whether I can return it in store."
+                    );
+                    setCallerInfo(
+                      "Use the order number, purchase date, item name, and reason for return if I provide them in the brief."
+                    );
+                    setSuccessCriteria(
+                      "Success means they explain the return policy and the exact next step, or they create a return case."
+                    );
+                  }}
+                  className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
+                  disabled={isCallActive}
+                >
+                  Return request
                 </button>
               </div>
             </div>
@@ -919,12 +942,28 @@ export default function TwilioPage() {
             <div className="bg-gray-800 rounded-lg p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-xl font-semibold">Live Transcript</h2>
-                <button
-                  onClick={clearTranscript}
-                  className="px-3 py-1 text-sm bg-gray-700 hover:bg-gray-600 rounded transition-colors"
-                >
-                  Clear
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={copyTranscript}
+                    disabled={transcript.length === 0 && !callResult}
+                    className="px-3 py-1 text-sm bg-gray-700 hover:bg-gray-600 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed rounded transition-colors"
+                  >
+                    Copy
+                  </button>
+                  <button
+                    onClick={downloadTranscript}
+                    disabled={transcript.length === 0 && !callResult}
+                    className="px-3 py-1 text-sm bg-gray-700 hover:bg-gray-600 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed rounded transition-colors"
+                  >
+                    Download
+                  </button>
+                  <button
+                    onClick={clearTranscript}
+                    className="px-3 py-1 text-sm bg-gray-700 hover:bg-gray-600 rounded transition-colors"
+                  >
+                    Clear
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3 max-h-96 overflow-y-auto">
@@ -958,7 +997,7 @@ export default function TwilioPage() {
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-lg font-semibold">Tool Calls</h3>
                 <span className="text-xs text-gray-400">
-                  Available: end_call
+                  Available: complete_task, send_dtmf, end_call
                 </span>
               </div>
               <div className="space-y-3 max-h-64 overflow-y-auto">
