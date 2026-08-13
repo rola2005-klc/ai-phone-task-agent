@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import formbody from '@fastify/formbody';
 import cors from '@fastify/cors';
-import { validateEnv } from './utils/env.js';
+import { getMissingEnvVars, validateEnv } from './utils/env.js';
 import { logger } from './utils/logger.js';
 import { healthRoutes } from './routes/health.js';
 import { incomingCallRoutes } from './routes/incoming-call.js';
@@ -15,9 +15,21 @@ import { callResultRoutes } from './routes/call-result.js';
 
 async function start() {
   try {
-    // Validate environment variables
-    const env = validateEnv();
-    logger.info('Environment validated successfully');
+    const missingEnvVars = getMissingEnvVars();
+    const env = missingEnvVars.length === 0
+      ? validateEnv()
+      : {
+          PUBLIC_DOMAIN: process.env.PUBLIC_DOMAIN || 'not configured',
+          TWILIO_SERVER_PORT: parseInt(process.env.TWILIO_SERVER_PORT || '5050', 10),
+        };
+
+    if (missingEnvVars.length > 0) {
+      logger.warn('Starting in demo/setup mode. Real phone calls are disabled until required environment variables are configured.', {
+        missingEnvVars,
+      });
+    } else {
+      logger.info('Environment validated successfully');
+    }
 
     // Create Fastify instance
     const fastify = Fastify({
@@ -72,8 +84,10 @@ async function start() {
 
     logger.info(`Twilio server listening on port ${port}`);
     logger.info(`Public domain: ${env.PUBLIC_DOMAIN}`);
-    logger.info(`WebSocket endpoint: wss://${env.PUBLIC_DOMAIN}/twilio/media-stream`);
-    logger.info(`Health check: https://${env.PUBLIC_DOMAIN}/twilio/health`);
+    if (missingEnvVars.length === 0) {
+      logger.info(`WebSocket endpoint: wss://${env.PUBLIC_DOMAIN}/twilio/media-stream`);
+      logger.info(`Health check: https://${env.PUBLIC_DOMAIN}/twilio/health`);
+    }
   } catch (error) {
     logger.error('Failed to start server', error);
     process.exit(1);

@@ -14,6 +14,7 @@ This project is designed as a portfolio-ready prototype: it shows a practical ag
 - Call templates for common errands such as reservations, returns, appointments, and service issues
 - Cost and duration guardrails before starting a paid call
 - Safety confirmation for low-risk calls only
+- Demo/setup mode: the app can start without paid credentials, while real dialing stays disabled until setup is complete
 - Post-call result panel with summary, scheduled time, confirmation number, details, confidence, callback status, and next steps
 - Stored transcript and final result after the AI hangs up
 - `GET /twilio/call-result/:callSid` endpoint for retrieving call results later
@@ -77,7 +78,7 @@ npm install
 cp .env.sample .env
 ```
 
-Edit `.env` and add your credentials:
+Edit `.env` and add your credentials before making real phone calls:
 ```
 OPENAI_API_KEY=sk-...
 TWILIO_ACCOUNT_SID=ACxxx...
@@ -85,6 +86,8 @@ TWILIO_AUTH_TOKEN=xxx...
 TWILIO_PHONE_NUMBER=+1234567890
 PUBLIC_DOMAIN=your-domain.com
 ```
+
+You can still run the UI and Demo Mode before adding these values. Real outbound calls return a setup-required message until the environment is complete.
 
 4. Start both servers:
 ```bash

@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { OutboundCallRequest, OutboundCallResponse } from '../types/index.js';
 import { callManager } from '../services/call-manager.js';
 import { logger } from '../utils/logger.js';
+import { getMissingEnvVars } from '../utils/env.js';
 
 export async function outboundCallRoutes(fastify: FastifyInstance) {
   fastify.post<{ Body: OutboundCallRequest }>(
@@ -24,6 +25,15 @@ export async function outboundCallRoutes(fastify: FastifyInstance) {
             success: false,
             error: 'Missing required field: task (must include type and prompt)',
             code: 'VALIDATION_ERROR',
+          } as OutboundCallResponse);
+        }
+
+        const missingEnvVars = getMissingEnvVars();
+        if (missingEnvVars.length > 0) {
+          return reply.code(503).send({
+            success: false,
+            error: `Setup required before real phone calls: ${missingEnvVars.join(', ')}`,
+            code: 'SETUP_REQUIRED',
           } as OutboundCallResponse);
         }
 

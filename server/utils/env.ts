@@ -7,16 +7,24 @@ export interface TwilioEnv {
   TWILIO_SERVER_PORT: number;
 }
 
-export function validateEnv(): TwilioEnv {
-  const required = [
-    'OPENAI_API_KEY',
-    'TWILIO_ACCOUNT_SID',
-    'TWILIO_AUTH_TOKEN',
-    'TWILIO_PHONE_NUMBER',
-    'PUBLIC_DOMAIN',
-  ];
+export const REQUIRED_ENV_KEYS = [
+  'OPENAI_API_KEY',
+  'TWILIO_ACCOUNT_SID',
+  'TWILIO_AUTH_TOKEN',
+  'TWILIO_PHONE_NUMBER',
+  'PUBLIC_DOMAIN',
+] as const;
 
-  const missing = required.filter((key) => !process.env[key]);
+export function getMissingEnvVars(): string[] {
+  return REQUIRED_ENV_KEYS.filter((key) => !process.env[key]);
+}
+
+export function hasRequiredEnv(): boolean {
+  return getMissingEnvVars().length === 0;
+}
+
+export function validateEnv(): TwilioEnv {
+  const missing = getMissingEnvVars();
 
   if (missing.length > 0) {
     throw new Error(

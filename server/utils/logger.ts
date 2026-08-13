@@ -3,8 +3,21 @@ import path from 'path';
 
 const logFile = path.join(process.cwd(), 'twilio-server.log');
 
+function serializeLogArg(arg: unknown) {
+  if (arg instanceof Error) {
+    return {
+      name: arg.name,
+      message: arg.message,
+      stack: arg.stack,
+    };
+  }
+
+  return arg;
+}
+
 function writeLog(level: string, message: string, ...args: unknown[]) {
-  const logLine = `[${level}] ${new Date().toISOString()} - ${message} ${args.length > 0 ? JSON.stringify(args) : ''}\n`;
+  const serializedArgs = args.map(serializeLogArg);
+  const logLine = `[${level}] ${new Date().toISOString()} - ${message} ${serializedArgs.length > 0 ? JSON.stringify(serializedArgs) : ''}\n`;
   console.log(logLine.trim());
   fs.appendFileSync(logFile, logLine);
 }

@@ -33,29 +33,29 @@ const completeTaskTool = tool({
       .describe('Use success only when the requested task was completed and confirmed. Use failed when it clearly could not be completed. Use unknown when the call ended without enough information.'),
     summary: z.string()
       .describe('Short plain-English summary of what happened on the call.'),
-    details: z.record(z.unknown()).optional()
-      .describe('Important extracted facts such as business name, person spoken to, address, phone menu path, appointment type, or requested documents.'),
-    whoAnswered: z.string().optional()
+    details: z.record(z.unknown()).nullable()
+      .describe('Important extracted facts such as business name, person spoken to, address, phone menu path, appointment type, or requested documents. Use null if none.'),
+    whoAnswered: z.string().nullable()
       .describe('Name, role, department, voicemail, or automated system that answered if known.'),
-    businessName: z.string().optional()
+    businessName: z.string().nullable()
       .describe('Business or organization name confirmed on the call if known.'),
-    requestedAction: z.string().optional()
+    requestedAction: z.string().nullable()
       .describe('The main action the user wanted you to complete.'),
-    finalOutcome: z.string().optional()
+    finalOutcome: z.string().nullable()
       .describe('Specific final outcome in one sentence.'),
-    confirmationNumber: z.string().optional()
+    confirmationNumber: z.string().nullable()
       .describe('Booking, appointment, reservation, or case confirmation number if one was provided.'),
-    scheduledFor: z.string().optional()
+    scheduledFor: z.string().nullable()
       .describe('Confirmed appointment or reservation date/time if one was scheduled.'),
-    priceOrFee: z.string().optional()
+    priceOrFee: z.string().nullable()
       .describe('Any price, fee, deposit, refund amount, or estimated cost mentioned.'),
-    callbackNeeded: z.boolean().optional()
+    callbackNeeded: z.boolean().nullable()
       .describe('Whether the user still needs to call back or wait for a callback.'),
-    confidence: z.enum(['high', 'medium', 'low']).optional()
+    confidence: z.enum(['high', 'medium', 'low']).nullable()
       .describe('Confidence in the result based on how clearly the other party confirmed it.'),
-    nextSteps: z.array(z.string()).optional()
-      .describe('Concrete follow-up actions for the user. Keep each item short.'),
-    reason: z.string().optional()
+    nextSteps: z.array(z.string()).nullable()
+      .describe('Concrete follow-up actions for the user. Keep each item short. Use null if none.'),
+    reason: z.string().nullable()
       .describe('Why the outcome is failed or unknown, or any caveat for success.'),
   }),
   execute: async (result) => {
@@ -94,6 +94,9 @@ export function createOutboundTaskAgent(task: OutboundTask, config?: AgentConfig
 }
 
 function generateInstructions(task: OutboundTask): string {
+  const maxCallMinutes = Number(task.context?.maxCallMinutes || 4);
+  const safeMaxCallMinutes = Math.min(Math.max(maxCallMinutes, 1), 10);
+
   const baseInstructions = `You are an AI assistant making an outbound phone call.
 
 # Your Task
@@ -116,12 +119,12 @@ ${JSON.stringify(task.context || {}, null, 2)}
 - Complete the task efficiently
 - Confirm understanding before ending the call
 - If the person wants to speak to a human, apologize and say you'll have someone call back
-- Keep the call under 4 minutes unless the conversation naturally requires more time
+- Keep the call under ${safeMaxCallMinutes} minutes unless the conversation naturally requires more time
 - When an IVR system asks you to press a number, USE the send_dtmf tool immediately
 - Example: "Press 1 for English" → call send_dtmf with digits: "1"
 - Do NOT just say "I'll press 1" - you MUST actually call the send_dtmf tool
 - After sending DTMF, wait 2-3 seconds for the system to respond
-- Before ending the call, always call complete_task with a structured result
+- Before ending the call, always call complete_task with a structured result. Fill unavailable optional result fields with null rather than omitting them
 - Mark outcome as success only after the other party clearly confirms the booking, appointment, reservation, message delivery, or requested information
 - Capture confirmation numbers, case numbers, order numbers, confirmed times, names, addresses, policies, costs, required documents, and follow-up steps when available
 - If you cannot finish because of voicemail, hold timeout, missing information, office closure, or refusal, call complete_task with failed or unknown and explain why
