@@ -1,6 +1,6 @@
 # Autonomous Call Agent
 
-An AI assistant that places outbound phone calls and speaks on the user's behalf. The user enters the phone number, the place or person to call, the full background/context, and the desired outcome. The agent calls through Twilio, speaks with the other party using OpenAI Realtime, hangs up when the task is done, then returns a transcript and structured result.
+An AI assistant that places outbound phone calls and speaks on the user's behalf. The user enters the phone number, the place or person to call, the full background/context, and the desired outcome. The agent calls through Twilio, responds conversationally to what the other person says using OpenAI Realtime, hangs up when the task is done, then returns a transcript and structured result.
 
 This project is designed as a portfolio-ready prototype: it shows a practical agent workflow, real telephony integration, realtime speech handling, tool use, and post-call outcome reporting.
 
@@ -8,6 +8,7 @@ This project is designed as a portfolio-ready prototype: it shows a practical ag
 
 - Task-oriented call form for place, goal, caller details, and success criteria
 - Autonomous outbound calling flow for errands such as restaurant reservations, car wash bookings, returns, appointments, and information requests
+- Conversational agent instructions that use the user's context to answer follow-up questions and adapt to what the other party says
 - Structured `complete_task` tool so the AI must report `success`, `failed`, or `unknown`
 - Post-call result panel with summary, scheduled time, confirmation number, details, and next steps
 - Stored transcript and final result after the AI hangs up

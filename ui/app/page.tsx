@@ -36,7 +36,7 @@ export default function TwilioPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [placeToCall, setPlaceToCall] = useState("");
   const [callGoal, setCallGoal] = useState(
-    "Call on my behalf, explain the situation, ask the right questions, and finish the task without asking me to speak unless absolutely necessary."
+    "Explain the situation using the background I provide, answer their questions, ask the right follow-ups, and finish the task without asking me to speak unless absolutely necessary."
   );
   const [callerInfo, setCallerInfo] = useState("");
   const [successCriteria, setSuccessCriteria] = useState(
@@ -544,7 +544,7 @@ export default function TwilioPage() {
             Autonomous Call Agent
           </h1>
           <p className="text-gray-400">
-            Enter a phone number and the full context. The AI calls, talks, hangs up, and returns the transcript.
+            Give it the full story. The AI calls, talks through the situation, hangs up, and returns the transcript.
           </p>
         </div>
 
@@ -594,21 +594,21 @@ export default function TwilioPage() {
 
                 <div>
                   <label className="block text-sm font-medium mb-2">
-                    What Should the AI Say or Do?
+                    Background and Goal
                   </label>
                   <textarea
                     value={callGoal}
                     onChange={(e) => setCallGoal(e.target.value)}
                     rows={4}
                     className="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none"
-                    placeholder="Tell the whole story: what happened, what you want, what details matter, and what answer counts."
+                    placeholder="Tell the whole story: what happened, what you want, what details matter, and how the AI should answer likely questions."
                     disabled={isCallActive}
                   />
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium mb-2">
-                    Details the AI Can Use
+                    Facts the AI Can Use
                   </label>
                   <textarea
                     value={callerInfo}
