@@ -1,9 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Twilio Voice Agent",
-  description: "AI-powered voice agent system using Twilio and OpenAI Realtime API",
+  title: "Autonomous Call Agent",
+  description: "AI-powered phone assistant that calls, talks, hangs up, and returns transcripts.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Call Agent",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#111827",
 };
 
 export default function RootLayout({

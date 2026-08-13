@@ -10,9 +10,14 @@ This project is designed as a portfolio-ready prototype: it shows a practical ag
 - Autonomous outbound calling flow for errands such as restaurant reservations, car wash bookings, returns, appointments, and information requests
 - Conversational agent instructions that use the user's context to answer follow-up questions and adapt to what the other party says
 - Structured `complete_task` tool so the AI must report `success`, `failed`, or `unknown`
-- Post-call result panel with summary, scheduled time, confirmation number, details, and next steps
+- Demo Mode for showing the product flow before spending API or Twilio credits
+- Call templates for common errands such as reservations, returns, appointments, and service issues
+- Cost and duration guardrails before starting a paid call
+- Safety confirmation for low-risk calls only
+- Post-call result panel with summary, scheduled time, confirmation number, details, confidence, callback status, and next steps
 - Stored transcript and final result after the AI hangs up
 - `GET /twilio/call-result/:callSid` endpoint for retrieving call results later
+- Mobile-friendly PWA metadata so the hosted UI can be added to a phone home screen
 
 ## References and Credits
 
@@ -117,14 +122,27 @@ See [docs/CLOUDFLARE_TUNNEL_SETUP.md](docs/CLOUDFLARE_TUNNEL_SETUP.md) for detai
    - What the AI should say or do
    - Details the AI can use
    - Success criteria
-3. Optionally adjust advanced voice settings:
+3. Choose an example brief or run Demo Mode to preview the conversation flow without using paid services
+4. Review safety and cost guardrails:
+   - Confirm the call is low-risk
+   - Set max call duration
+   - Check the estimated Twilio + OpenAI cost
+5. Optionally adjust advanced voice settings:
    - Voice (alloy, ash, ballad, coral, echo, sage, verse)
    - Temperature (0.0-1.0)
    - Noise reduction (far_field, near_field, off)
    - OpenAI model
-4. Click "Start AI Call"
-5. Monitor the live transcript, tool calls, and final result
-6. Optionally click "Listen In" to hear the call audio
+6. Click "Start AI Call"
+7. Monitor the live transcript, tool calls, and final result
+8. Optionally click "Listen In" to hear the call audio
+
+### Using It From a Phone
+
+The UI is mobile-friendly and can be opened from a phone browser.
+
+For local testing, your laptop must stay awake, connected to the internet, and running both the app server and public tunnel. In that setup, the phone is only a remote control for the app; the backend still runs on your laptop.
+
+For everyday use without keeping a laptop open, deploy both the UI and Twilio server to an always-on host and set `PUBLIC_DOMAIN` to that hosted domain. Then open the hosted URL on your phone and add it to the home screen.
 
 ### Quick Presets
 
@@ -132,6 +150,8 @@ The UI includes pre-configured presets:
 - Restaurant reservation
 - Car wash booking
 - Return request
+- Appointment change
+- Service issue
 
 ### API Endpoints
 

@@ -36,8 +36,15 @@ export interface CallResult {
   outcome: 'success' | 'failed' | 'unknown';
   summary: string;
   details?: Record<string, unknown>;
+  whoAnswered?: string;
+  businessName?: string;
+  requestedAction?: string;
+  finalOutcome?: string;
   confirmationNumber?: string;
   scheduledFor?: string;
+  priceOrFee?: string;
+  callbackNeeded?: boolean;
+  confidence?: 'high' | 'medium' | 'low';
   nextSteps?: string[];
   reason?: string;
   completedAt: Date;

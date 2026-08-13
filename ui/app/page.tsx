@@ -18,8 +18,15 @@ interface CallResult {
   outcome: "success" | "failed" | "unknown";
   summary: string;
   details?: Record<string, unknown>;
+  whoAnswered?: string;
+  businessName?: string;
+  requestedAction?: string;
+  finalOutcome?: string;
   confirmationNumber?: string;
   scheduledFor?: string;
+  priceOrFee?: string;
+  callbackNeeded?: boolean;
+  confidence?: "high" | "medium" | "low";
   nextSteps?: string[];
   reason?: string;
   completedAt?: string;
@@ -31,6 +38,67 @@ interface ModelInfo {
   owned_by: string;
   description?: string;
 }
+
+interface BriefTemplate {
+  title: string;
+  place: string;
+  goal: string;
+  facts: string;
+  success: string;
+}
+
+const BRIEF_TEMPLATES: BriefTemplate[] = [
+  {
+    title: "Restaurant reservation",
+    place: "Restaurant",
+    goal:
+      "Make a dinner reservation for 2 people this Friday at 7:00 PM. If 7:00 PM is unavailable, ask for 6:30 PM or 7:30 PM.",
+    facts:
+      "Use my name for the reservation. Ask whether there is a confirmation number.",
+    success:
+      "Success means the restaurant confirms the reservation date, time, party size, and reservation name.",
+  },
+  {
+    title: "Car wash booking",
+    place: "Car wash",
+    goal:
+      "Call to ask whether they have any car wash appointments available tomorrow afternoon. If yes, book the earliest available full-service wash.",
+    facts:
+      "Ask for the price, estimated duration, address, and whether I need to bring anything.",
+    success:
+      "Success means the appointment is booked or they clearly explain availability, price, and how to come in.",
+  },
+  {
+    title: "Return request",
+    place: "Store customer service",
+    goal:
+      "Call about a return. Explain that I bought an item recently, want to return it, and need to know the return window, required receipt or order number, and whether I can return it in store.",
+    facts:
+      "Use the order number, purchase date, item name, and reason for return if I provide them in the brief.",
+    success:
+      "Success means they explain the return policy and the exact next step, or they create a return case.",
+  },
+  {
+    title: "Appointment change",
+    place: "Clinic or office",
+    goal:
+      "Call to reschedule an existing appointment. Ask for the earliest available alternative time next week and confirm the new date, time, location, and any cancellation fee.",
+    facts:
+      "Use my name, appointment type, original appointment date, and preferred time windows if I provide them.",
+    success:
+      "Success means the appointment is rescheduled or they clearly explain how I can reschedule.",
+  },
+  {
+    title: "Service issue",
+    place: "Service provider",
+    goal:
+      "Call about a service problem. Explain what happened, ask what they can do to fix it, and request a timeline or case number.",
+    facts:
+      "Use account number, address, service date, photos, or previous case number if I provide them.",
+    success:
+      "Success means they create a case, provide a fix timeline, or clearly explain the next step.",
+  },
+];
 
 export default function TwilioPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -52,6 +120,8 @@ export default function TwilioPage() {
     "near_field" | "far_field" | "off"
   >("far_field");
   const [model, setModel] = useState("gpt-realtime");
+  const [maxCallMinutes, setMaxCallMinutes] = useState(4);
+  const [safetyConfirmed, setSafetyConfirmed] = useState(false);
   const [availableModels, setAvailableModels] = useState<ModelInfo[]>([]);
   const [isCallActive, setIsCallActive] = useState(false);
   const [currentCallSid, setCurrentCallSid] = useState<string | null>(null);
@@ -88,6 +158,17 @@ export default function TwilioPage() {
     return /^\+\d{10,15}$/.test(phone);
   };
 
+  const estimatedTwilioCost = maxCallMinutes * 0.0184;
+  const estimatedOpenAIMin = maxCallMinutes * 0.08;
+  const estimatedOpenAIMax = maxCallMinutes * 0.25;
+
+  const applyTemplate = (template: BriefTemplate) => {
+    setPlaceToCall(template.place);
+    setCallGoal(template.goal);
+    setCallerInfo(template.facts);
+    setSuccessCriteria(template.success);
+  };
+
   const buildTaskPrompt = () => {
     const sections = [
       "You are making a real outbound phone call on behalf of the user.",
@@ -101,6 +182,8 @@ export default function TwilioPage() {
       "Use the user's background and context to handle the task, whether it is a restaurant reservation, car wash booking, return request, appointment, refund question, service change, or information request.",
       "Confirm important details such as date, time, address, names, policy, costs, confirmation numbers, case numbers, and next steps when relevant.",
       "Do not make up missing personal information. If required information is missing, ask what the user should provide next.",
+      `Keep the call under ${maxCallMinutes} minutes. If the task is not done by then, collect the best next step and end politely.`,
+      "Do not make payments, provide full payment card details, give SSNs, handle emergencies, provide legal or medical advice, or make high-risk commitments.",
       "Before hanging up, report the outcome with complete_task, then say goodbye and call end_call.",
     ].filter(Boolean);
 
@@ -167,6 +250,7 @@ export default function TwilioPage() {
                 callGoal,
                 callerInfo,
                 successCriteria,
+                maxCallMinutes,
               },
             },
             agentConfig: {
@@ -310,14 +394,105 @@ export default function TwilioPage() {
     setCallResult(null);
   };
 
+  const runDemoCall = () => {
+    const now = new Date();
+    const time = (offsetSeconds: number) =>
+      new Date(now.getTime() + offsetSeconds * 1000).toLocaleTimeString();
+
+    setIsCallActive(false);
+    setCurrentCallSid("DEMO-CALL");
+    setToolCalls([
+      {
+        timestamp: time(36),
+        name: "complete_task",
+        arguments: {
+          outcome: "success",
+          confidence: "medium",
+          callbackNeeded: false,
+        },
+      },
+      {
+        timestamp: time(40),
+        name: "end_call",
+        arguments: { reason: "Demo task completed" },
+      },
+    ]);
+    setTranscript([
+      {
+        timestamp: time(0),
+        speaker: "ai",
+        text: `Hello, this is an AI assistant calling on behalf of my user about ${placeToCall || "this request"}. I am calling to explain the situation and see what options are available.`,
+      },
+      {
+        timestamp: time(8),
+        speaker: "user",
+        text: "Sure. What do you need help with?",
+      },
+      {
+        timestamp: time(13),
+        speaker: "ai",
+        text: callGoal || "My user wants help completing this task and understanding the next step.",
+      },
+      {
+        timestamp: time(22),
+        speaker: "user",
+        text: "We can help with that. I just need the name and a callback number, then I can confirm the next step.",
+      },
+      {
+        timestamp: time(29),
+        speaker: "ai",
+        text: "Thank you. I can provide the details my user gave me, and if anything is missing I will report that back instead of guessing.",
+      },
+      {
+        timestamp: time(38),
+        speaker: "ai",
+        text: "Great, thank you. I will pass this along. Goodbye.",
+      },
+    ]);
+    setCallResult({
+      outcome: "success",
+      summary:
+        "Demo call completed. The AI used the brief, answered the other party's question, avoided inventing missing facts, and captured the next step.",
+      whoAnswered: "Demo staff member",
+      businessName: placeToCall || "Demo business",
+      requestedAction: callGoal,
+      finalOutcome:
+        "The other party said they could help and asked for any missing identifying details.",
+      callbackNeeded: false,
+      confidence: "medium",
+      nextSteps: [
+        "Replace the demo phone number with a real E.164 phone number before running a paid call.",
+        "Add any missing facts the other party is likely to ask for.",
+        "Keep the first real test to your own phone number.",
+      ],
+      details: {
+        demoMode: true,
+        maxCallMinutes,
+        safetyBoundaries:
+          "No payments, SSNs, emergencies, legal/medical advice, or high-risk commitments.",
+      },
+    });
+    setLogs((prev) => [
+      ...prev,
+      `[${new Date().toLocaleTimeString()}] Demo call generated without using Twilio or OpenAI`,
+    ]);
+  };
+
   const formatTranscript = () => {
     const resultLines = callResult
       ? [
           "CALL RESULT",
           `Outcome: ${callResult.outcome}`,
           `Summary: ${callResult.summary}`,
+          callResult.whoAnswered ? `Who answered: ${callResult.whoAnswered}` : "",
+          callResult.businessName ? `Business: ${callResult.businessName}` : "",
+          callResult.requestedAction ? `Requested action: ${callResult.requestedAction}` : "",
+          callResult.finalOutcome ? `Final outcome: ${callResult.finalOutcome}` : "",
           callResult.scheduledFor ? `Scheduled for: ${callResult.scheduledFor}` : "",
           callResult.confirmationNumber ? `Confirmation: ${callResult.confirmationNumber}` : "",
+          callResult.priceOrFee ? `Price or fee: ${callResult.priceOrFee}` : "",
+          callResult.callbackNeeded !== undefined ? `Callback needed: ${callResult.callbackNeeded ? "yes" : "no"}` : "",
+          callResult.confidence ? `Confidence: ${callResult.confidence}` : "",
           callResult.reason ? `Reason: ${callResult.reason}` : "",
           "",
         ].filter(Boolean)
@@ -701,6 +876,22 @@ export default function TwilioPage() {
 
                     <div>
                       <label className="block text-sm font-medium mb-2">
+                        Max Call Minutes: {maxCallMinutes}
+                      </label>
+                      <input
+                        type="range"
+                        min="1"
+                        max="10"
+                        step="1"
+                        value={maxCallMinutes}
+                        onChange={(e) => setMaxCallMinutes(parseInt(e.target.value, 10))}
+                        className="w-full"
+                        disabled={isCallActive}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium mb-2">
                         Model
                       </label>
                       <select
@@ -745,20 +936,52 @@ export default function TwilioPage() {
                   </div>
                 </details>
 
+                <div className="rounded bg-gray-900/60 p-4 text-sm">
+                  <div className="font-medium text-gray-200">Cost guardrail</div>
+                  <div className="mt-2 text-gray-400">
+                    Max duration: {maxCallMinutes} min. Twilio estimate: $
+                    {estimatedTwilioCost.toFixed(2)}. OpenAI voice estimate: $
+                    {estimatedOpenAIMin.toFixed(2)}-${estimatedOpenAIMax.toFixed(2)}.
+                  </div>
+                </div>
+
+                <label className="flex gap-3 rounded bg-gray-900/60 p-4 text-sm text-gray-300">
+                  <input
+                    type="checkbox"
+                    checked={safetyConfirmed}
+                    onChange={(e) => setSafetyConfirmed(e.target.checked)}
+                    className="mt-1"
+                    disabled={isCallActive}
+                  />
+                  <span>
+                    I confirm this is a low-risk call. The AI will not make payments, share SSNs,
+                    handle emergencies, give legal/medical advice, or make high-risk commitments.
+                  </span>
+                </label>
+
                 <div className="flex gap-3">
                   <button
                     onClick={initiateCall}
-                    disabled={isCallActive || !phoneNumber || !isValidPhoneNumber(phoneNumber) || !callGoal}
+                    disabled={isCallActive || !phoneNumber || !isValidPhoneNumber(phoneNumber) || !callGoal || !safetyConfirmed}
                     className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition-colors"
                     title={
                       !phoneNumber
                         ? "Enter a phone number"
                         : !isValidPhoneNumber(phoneNumber)
                         ? "Invalid phone number format (use E.164: +1234567890)"
+                        : !safetyConfirmed
+                        ? "Confirm the safety boundary first"
                         : "Initiate call"
                     }
                   >
                     {isCallActive ? "AI Is Calling..." : "Start AI Call"}
+                  </button>
+                  <button
+                    onClick={runDemoCall}
+                    disabled={isCallActive}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded font-medium transition-colors"
+                  >
+                    Run Demo
                   </button>
 
                   {isCallActive && (
@@ -800,61 +1023,17 @@ export default function TwilioPage() {
             {/* Quick Presets */}
             <div className="bg-gray-800 rounded-lg p-6">
               <h3 className="text-lg font-semibold mb-3">Example Briefs</h3>
-              <div className="space-y-2">
-                <button
-                  onClick={() => {
-                    setPlaceToCall("Restaurant");
-                    setCallGoal(
-                      "Make a dinner reservation for 2 people this Friday at 7:00 PM. If 7:00 PM is unavailable, ask for 6:30 PM or 7:30 PM."
-                    );
-                    setCallerInfo(
-                      "Use my name for the reservation. Ask whether there is a confirmation number."
-                    );
-                    setSuccessCriteria(
-                      "Success means the restaurant confirms the reservation date, time, party size, and reservation name."
-                    );
-                  }}
-                  className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
-                  disabled={isCallActive}
-                >
-                  Restaurant reservation
-                </button>
-                <button
-                  onClick={() => {
-                    setPlaceToCall("Car wash");
-                    setCallGoal(
-                      "Call to ask whether they have any car wash appointments available tomorrow afternoon. If yes, book the earliest available full-service wash."
-                    );
-                    setCallerInfo(
-                      "Ask for the price, estimated duration, address, and whether I need to bring anything."
-                    );
-                    setSuccessCriteria(
-                      "Success means the appointment is booked or they clearly explain availability, price, and how to come in."
-                    );
-                  }}
-                  className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
-                  disabled={isCallActive}
-                >
-                  Car wash booking
-                </button>
-                <button
-                  onClick={() => {
-                    setPlaceToCall("Store customer service");
-                    setCallGoal(
-                      "Call about a return. Explain that I bought an item recently, want to return it, and need to know the return window, required receipt or order number, and whether I can return it in store."
-                    );
-                    setCallerInfo(
-                      "Use the order number, purchase date, item name, and reason for return if I provide them in the brief."
-                    );
-                    setSuccessCriteria(
-                      "Success means they explain the return policy and the exact next step, or they create a return case."
-                    );
-                  }}
-                  className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
-                  disabled={isCallActive}
-                >
-                  Return request
-                </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {BRIEF_TEMPLATES.map((template) => (
+                  <button
+                    key={template.title}
+                    onClick={() => applyTemplate(template)}
+                    className="w-full px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded text-left text-sm transition-colors"
+                    disabled={isCallActive}
+                  >
+                    {template.title}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -904,6 +1083,64 @@ export default function TwilioPage() {
                             Confirmation
                           </div>
                           <div>{callResult.confirmationNumber}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(callResult.whoAnswered ||
+                    callResult.businessName ||
+                    callResult.finalOutcome ||
+                    callResult.priceOrFee ||
+                    callResult.confidence ||
+                    callResult.callbackNeeded !== undefined) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {callResult.whoAnswered && (
+                        <div className="rounded bg-gray-700 p-3">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Who Answered
+                          </div>
+                          <div>{callResult.whoAnswered}</div>
+                        </div>
+                      )}
+                      {callResult.businessName && (
+                        <div className="rounded bg-gray-700 p-3">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Business
+                          </div>
+                          <div>{callResult.businessName}</div>
+                        </div>
+                      )}
+                      {callResult.priceOrFee && (
+                        <div className="rounded bg-gray-700 p-3">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Price or Fee
+                          </div>
+                          <div>{callResult.priceOrFee}</div>
+                        </div>
+                      )}
+                      {callResult.confidence && (
+                        <div className="rounded bg-gray-700 p-3">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Confidence
+                          </div>
+                          <div className="capitalize">{callResult.confidence}</div>
+                        </div>
+                      )}
+                      {callResult.callbackNeeded !== undefined && (
+                        <div className="rounded bg-gray-700 p-3">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Callback Needed
+                          </div>
+                          <div>{callResult.callbackNeeded ? "Yes" : "No"}</div>
+                        </div>
+                      )}
+                      {callResult.finalOutcome && (
+                        <div className="rounded bg-gray-700 p-3 sm:col-span-2">
+                          <div className="text-xs text-gray-400 mb-1">
+                            Final Outcome
+                          </div>
+                          <div>{callResult.finalOutcome}</div>
                         </div>
                       )}
                     </div>

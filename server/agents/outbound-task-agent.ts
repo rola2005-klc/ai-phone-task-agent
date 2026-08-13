@@ -35,10 +35,24 @@ const completeTaskTool = tool({
       .describe('Short plain-English summary of what happened on the call.'),
     details: z.record(z.unknown()).optional()
       .describe('Important extracted facts such as business name, person spoken to, address, phone menu path, appointment type, or requested documents.'),
+    whoAnswered: z.string().optional()
+      .describe('Name, role, department, voicemail, or automated system that answered if known.'),
+    businessName: z.string().optional()
+      .describe('Business or organization name confirmed on the call if known.'),
+    requestedAction: z.string().optional()
+      .describe('The main action the user wanted you to complete.'),
+    finalOutcome: z.string().optional()
+      .describe('Specific final outcome in one sentence.'),
     confirmationNumber: z.string().optional()
       .describe('Booking, appointment, reservation, or case confirmation number if one was provided.'),
     scheduledFor: z.string().optional()
       .describe('Confirmed appointment or reservation date/time if one was scheduled.'),
+    priceOrFee: z.string().optional()
+      .describe('Any price, fee, deposit, refund amount, or estimated cost mentioned.'),
+    callbackNeeded: z.boolean().optional()
+      .describe('Whether the user still needs to call back or wait for a callback.'),
+    confidence: z.enum(['high', 'medium', 'low']).optional()
+      .describe('Confidence in the result based on how clearly the other party confirmed it.'),
     nextSteps: z.array(z.string()).optional()
       .describe('Concrete follow-up actions for the user. Keep each item short.'),
     reason: z.string().optional()

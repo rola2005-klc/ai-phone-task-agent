@@ -60,10 +60,44 @@ export async function outboundCallRoutes(fastify: FastifyInstance) {
           transcript: [],
         });
 
+        const maxCallMinutes = Number(task.context?.maxCallMinutes || 4);
+        const safeMaxCallMinutes = Math.min(Math.max(maxCallMinutes, 1), 10);
+        setTimeout(async () => {
+          const activeCall = callManager.getCall(call.sid);
+          if (!activeCall || activeCall.status === 'completed' || activeCall.status === 'failed') {
+            return;
+          }
+
+          try {
+            const { endCall } = await import('../services/twilio-client.js');
+            await endCall(call.sid);
+            callManager.completeTask(call.sid, {
+              outcome: 'unknown',
+              summary: `Call was ended automatically after ${safeMaxCallMinutes} minutes to protect the user's budget.`,
+              details: { maxCallMinutes: safeMaxCallMinutes },
+              callbackNeeded: true,
+              confidence: 'low',
+              nextSteps: ['Review the transcript and retry with a shorter or clearer brief if needed.'],
+              reason: 'Maximum call duration reached',
+            });
+            callManager.finalizeCall(call.sid);
+            logger.warn('Outbound call ended by max duration guardrail', {
+              callSid: call.sid,
+              maxCallMinutes: safeMaxCallMinutes,
+            });
+          } catch (error) {
+            logger.error('Failed to end call by max duration guardrail', {
+              callSid: call.sid,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }, safeMaxCallMinutes * 60 * 1000);
+
         logger.info('Outbound call initiated', {
           callSid: call.sid,
           to,
           taskType: task.type,
+          maxCallMinutes: safeMaxCallMinutes,
         });
 
         return reply.send({
